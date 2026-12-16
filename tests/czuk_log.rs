@@ -2,13 +2,16 @@
 //! reference log, through the public contract only.
 
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use czuk_log::{
-    ConsensusTime, Log, MemoryLog, ProposeError, RequestNumber, Role, StateMachineVersion,
+    ConsensusTime, Log, MemoryLog, ProposeError, RequestNumber, Role, SessionPolicy,
+    StateMachineVersion,
 };
 use dnipro::Skeleton;
 
@@ -31,6 +34,30 @@ fn log() -> MemoryLog<Skeleton> {
         ConsensusTime::from_unix_nanos(now.fetch_add(1_000_000, Ordering::SeqCst))
     })
 }
+
+/// A consensus-time clock that moves only when a test advances it.
+struct ManualClock(Arc<AtomicU64>);
+
+impl ManualClock {
+    fn advance(&self, by: Duration) {
+        let nanos = u64::try_from(by.as_nanos()).unwrap();
+        self.0.fetch_add(nanos, Ordering::SeqCst);
+    }
+}
+
+/// A log with the given session policy and a clock the test controls.
+fn log_with_policy(policy: SessionPolicy) -> (MemoryLog<Skeleton>, ManualClock) {
+    let now = Arc::new(AtomicU64::new(1_000_000));
+    let clock = ManualClock(Arc::clone(&now));
+    let log = MemoryLog::builder(Skeleton::new())
+        .clock(move || ConsensusTime::from_unix_nanos(now.load(Ordering::SeqCst)))
+        .session_policy(policy)
+        .build();
+    (log, clock)
+}
+
+const IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+const MILLISECOND: Duration = Duration::from_millis(1);
 
 fn decode_response(response: &[u8]) -> (u64, u64) {
     let position = u64::from_be_bytes(response[..8].try_into().unwrap());
@@ -118,4 +145,73 @@ fn state_machine_upgrades_are_coordinated_through_the_log() {
         block_on(log.propose_upgrade(StateMachineVersion::new(1))),
         Err(ProposeError::Rejected(_))
     ));
+}
+
+#[test]
+fn an_idle_session_expires() {
+    let policy = SessionPolicy::new(IDLE_TIMEOUT, SessionPolicy::DEFAULT_MAX_SESSIONS);
+    let (log, clock) = log_with_policy(policy);
+    let idle = block_on(log.open_session()).unwrap();
+    clock.advance(MILLISECOND);
+    let active = block_on(log.open_session()).unwrap();
+
+    clock.advance(Duration::from_secs(6));
+    block_on(log.propose(active, RequestNumber::new(1), b"a".to_vec())).unwrap();
+    clock.advance(Duration::from_secs(5));
+
+    assert_eq!(
+        block_on(log.propose(idle, RequestNumber::new(1), b"b".to_vec())),
+        Err(ProposeError::UnknownSession),
+        "idle for 11 s with a 10 s timeout"
+    );
+    block_on(log.propose(active, RequestNumber::new(2), b"c".to_vec()))
+        .expect("active 5 s ago, so still open");
+    assert_eq!(applied(&log), 2);
+}
+
+#[test]
+fn a_full_session_table_evicts_the_least_recently_active_session() {
+    let policy = SessionPolicy::new(
+        SessionPolicy::DEFAULT_IDLE_TIMEOUT,
+        NonZeroUsize::new(2).unwrap(),
+    );
+    let (log, clock) = log_with_policy(policy);
+    let first = block_on(log.open_session()).unwrap();
+    clock.advance(MILLISECOND);
+    let second = block_on(log.open_session()).unwrap();
+    clock.advance(MILLISECOND);
+    block_on(log.propose(first, RequestNumber::new(1), b"a".to_vec())).unwrap();
+    clock.advance(MILLISECOND);
+
+    let third = block_on(log.open_session()).unwrap();
+
+    assert_eq!(
+        block_on(log.propose(second, RequestNumber::new(1), b"b".to_vec())),
+        Err(ProposeError::UnknownSession),
+        "the second session was opened after the first, but used least recently"
+    );
+    block_on(log.propose(first, RequestNumber::new(2), b"c".to_vec())).unwrap();
+    block_on(log.propose(third, RequestNumber::new(1), b"d".to_vec())).unwrap();
+    assert_eq!(applied(&log), 3);
+}
+
+#[test]
+fn a_retry_does_not_keep_a_session_alive() {
+    let policy = SessionPolicy::new(IDLE_TIMEOUT, SessionPolicy::DEFAULT_MAX_SESSIONS);
+    let (log, clock) = log_with_policy(policy);
+    let session = block_on(log.open_session()).unwrap();
+    clock.advance(MILLISECOND);
+    let first = block_on(log.propose(session, RequestNumber::new(1), b"a".to_vec())).unwrap();
+
+    clock.advance(Duration::from_secs(9));
+    let retry = block_on(log.propose(session, RequestNumber::new(1), b"a".to_vec())).unwrap();
+    assert_eq!(retry, first, "a retry returns the original result");
+    clock.advance(Duration::from_secs(2));
+
+    assert_eq!(
+        block_on(log.propose(session, RequestNumber::new(2), b"b".to_vec())),
+        Err(ProposeError::UnknownSession),
+        "11 s after the last new request, even with a retry 2 s ago"
+    );
+    assert_eq!(applied(&log), 1);
 }
