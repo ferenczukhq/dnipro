@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "czuk-log"
 version = "0.0.0"
-source = "git+https://github.com/ferenczukhq/platform?rev=cee78898a22395d4de4fa6c96f7bc274c78cce32#cee78898a22395d4de4fa6c96f7bc274c78cce32"
+source = "git+https://github.com/ferenczukhq/platform?rev=47cc9f08c0bf29d84ed5f39df46f1a6279f56dad#47cc9f08c0bf29d84ed5f39df46f1a6279f56dad"
 
 [[package]]
 name = "dnipro"
