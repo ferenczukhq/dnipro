@@ -1,0 +1,45 @@
+# Configuration for cargo-deny: https://embarkstudios.github.io/cargo-deny/
+#
+# Checked in CI on every push and pull request.
+
+[graph]
+all-features = true
+
+[advisories]
+# Every RustSec advisory (vulnerable, unmaintained, unsound or yanked crates)
+# fails the check. Add an entry here only with a comment explaining why.
+ignore = []
+
+[licenses]
+# Permissive licenses compatible with Apache-2.0. Anything else, including
+# copyleft licenses, fails the check unless added as an exception with a
+# comment explaining why.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.8
+# The list is a policy, so licenses not used yet are not reported.
+unused-allowed-license = "allow"
+exceptions = []
+
+[bans]
+multiple-versions = "warn"
+# Dependencies must name a version, including the platform taken from git.
+wildcards = "deny"
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# Dependencies come from crates.io, except the Ferenczuk platform, which is
+# taken from its repository at a pinned commit (see Cargo.toml).
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/ferenczukhq/platform"]
