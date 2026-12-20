@@ -1,5 +1,7 @@
 # Dnipro
 
+[![CI](https://github.com/ferenczukhq/dnipro/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/ferenczukhq/dnipro/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+
 **Open-source money-movement flows, specified before they are built.**
 
 Dnipro runs the flows that move money: collect, split, hold, pay out and confirm. Each step is durable, retried safely and recorded in the ledger. Flows are described in plain language by the people who operate them, and nothing runs until a person approves it. This repository holds the design specification: seven primitives.
