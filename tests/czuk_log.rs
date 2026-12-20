@@ -145,6 +145,17 @@ fn state_machine_upgrades_are_coordinated_through_the_log() {
         block_on(log.propose_upgrade(StateMachineVersion::new(1))),
         Err(ProposeError::Rejected(_))
     ));
+    assert!(
+        matches!(
+            block_on(log.propose_upgrade(StateMachineVersion::new(3))),
+            Err(ProposeError::Rejected(_))
+        ),
+        "version 3 is outside the skeleton's supported versions"
+    );
+    assert_eq!(
+        log.status().state_machine_version,
+        StateMachineVersion::new(2)
+    );
 }
 
 #[test]

@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 # Pinned to a platform commit. Updating it is a deliberate change, checked
 # by this repository's CI.
-czuk-log = { version = "0.0.0", git = "https://github.com/ferenczukhq/platform", rev = "47cc9f08c0bf29d84ed5f39df46f1a6279f56dad" }
+czuk-log = { version = "0.0.0", git = "https://github.com/ferenczukhq/platform", rev = "0267a660634d1f73b237badc82eb1f0e10f86d22" }
 
 [lints.rust]
 unsafe_code = "forbid"

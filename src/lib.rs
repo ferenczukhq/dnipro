@@ -10,7 +10,9 @@
 //! product and the platform evolve together from the start. Product
 //! implementation will begin once Ferenczuk's U.S. practice is operating.
 
-use czuk_log::{ApplyContext, RestoreError, StateMachine};
+use std::ops::RangeInclusive;
+
+use czuk_log::{ApplyContext, RestoreError, StateMachine, StateMachineVersion};
 
 /// Placeholder state machine.
 ///
@@ -29,6 +31,12 @@ use czuk_log::{ApplyContext, RestoreError, StateMachine};
 /// | Snapshot | number of commands applied (8 bytes) |
 ///
 /// All integers are big-endian.
+///
+/// # Versions
+///
+/// The skeleton supports state machine versions 1 and 2 and applies the same
+/// rules in both. Version 2 exists so that tests can exercise upgrades
+/// coordinated through the log.
 #[derive(Debug, Default)]
 pub struct Skeleton {
     applied: u64,
@@ -69,6 +77,10 @@ impl StateMachine for Skeleton {
             .map_err(|_| RestoreError::new("snapshot must be 8 bytes"))?;
         self.applied = u64::from_be_bytes(bytes);
         Ok(())
+    }
+
+    fn supported_versions(&self) -> RangeInclusive<StateMachineVersion> {
+        StateMachineVersion::new(1)..=StateMachineVersion::new(2)
     }
 }
 
