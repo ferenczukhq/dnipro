@@ -10,7 +10,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use czuk_log::{
-    ConsensusTime, Log, MemoryLog, ProposeError, RequestNumber, Role, SessionPolicy,
+    ConsensusTime, Log, MemoryLog, ProposeError, RequestNumber, RestoreError, Role, SessionPolicy,
     StateMachineVersion,
 };
 use dnipro::Skeleton;
@@ -27,12 +27,23 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
+/// A clock that starts at `start_nanos` and advances by 1 ms on every reading.
+fn ticking_clock(start_nanos: u64) -> impl Fn() -> ConsensusTime + Send + Sync + 'static {
+    let now = AtomicU64::new(start_nanos);
+    move || ConsensusTime::from_unix_nanos(now.fetch_add(1_000_000, Ordering::SeqCst))
+}
+
 /// A log whose consensus time advances by 1 ms on every reading.
 fn log() -> MemoryLog<Skeleton> {
-    let now = Arc::new(AtomicU64::new(1_000_000));
-    MemoryLog::with_clock(Skeleton::new(), move || {
-        ConsensusTime::from_unix_nanos(now.fetch_add(1_000_000, Ordering::SeqCst))
-    })
+    MemoryLog::with_clock(Skeleton::new(), ticking_clock(1_000_000))
+}
+
+/// Restores a log from a snapshot, with a clock that resumes one second
+/// after the original log's clock started.
+fn restore(snapshot: &[u8]) -> Result<MemoryLog<Skeleton>, RestoreError> {
+    MemoryLog::builder(Skeleton::new())
+        .clock(ticking_clock(1_000_000_000))
+        .restore(snapshot)
 }
 
 /// A consensus-time clock that moves only when a test advances it.
@@ -225,4 +236,38 @@ fn a_retry_does_not_keep_a_session_alive() {
         "11 s after the last new request, even with a retry 2 s ago"
     );
     assert_eq!(applied(&log), 1);
+}
+
+#[test]
+fn a_snapshot_restores_state_and_sessions() {
+    let log = log();
+    let session = block_on(log.open_session()).unwrap();
+    block_on(log.propose(session, RequestNumber::new(1), b"a".to_vec())).unwrap();
+    let second = block_on(log.propose(session, RequestNumber::new(2), b"b".to_vec())).unwrap();
+    let snapshot = log.snapshot().unwrap();
+
+    let restored = restore(&snapshot).unwrap();
+
+    assert_eq!(applied(&restored), 2);
+    let retry = block_on(restored.propose(session, RequestNumber::new(2), b"b".to_vec())).unwrap();
+    assert_eq!(
+        retry, second,
+        "a retry returns the result stored before the snapshot"
+    );
+    let third = block_on(restored.propose(session, RequestNumber::new(3), b"c".to_vec())).unwrap();
+    assert_eq!(third.position.get(), second.position.get() + 1);
+    assert_eq!(applied(&restored), 3);
+}
+
+#[test]
+fn a_corrupted_snapshot_is_rejected() {
+    let log = log();
+    let session = block_on(log.open_session()).unwrap();
+    block_on(log.propose(session, RequestNumber::new(1), b"a".to_vec())).unwrap();
+    let mut snapshot = log.snapshot().unwrap();
+
+    let last = snapshot.len() - 1;
+    snapshot[last] ^= 0x01;
+
+    assert!(restore(&snapshot).is_err());
 }
