@@ -42,13 +42,30 @@ Dnipro uses natural-language drafting so that analysts and operators, not only e
 
 ## Code
 
-The Rust crate in this repository is a skeleton with no money-movement functionality. It holds [`Skeleton`](src/lib.rs), a placeholder state machine that counts the commands it receives, and [integration tests](tests/czuk_log.rs) that run it on the in-memory reference implementation of [czuk-log](https://github.com/ferenczukhq/platform/tree/main/crates/czuk-log), the replicated log of the [Ferenczuk platform](https://github.com/ferenczukhq/platform). The platform is pinned to a specific commit in [`Cargo.toml`](Cargo.toml), so each platform update reaches Dnipro as a deliberate change checked by CI.
+The Rust crate in this repository is a skeleton with no money-movement functionality. It holds [`Skeleton`](src/lib.rs), a placeholder state machine that counts the commands it receives, and integration tests that run it on [czuk-log](https://github.com/ferenczukhq/platform/tree/main/crates/czuk-log), the replicated log of the [Ferenczuk platform](https://github.com/ferenczukhq/platform): on its [in-memory reference implementation](tests/czuk_log.rs) and on a [three-member cluster over gRPC](tests/local_cluster.rs). The platform is pinned to a specific commit in [`Cargo.toml`](Cargo.toml), so each platform update reaches Dnipro as a deliberate change checked by CI.
 
 Requires Rust 1.88 or later.
 
 ```sh
 cargo test
 ```
+
+The `dnipro` command runs the skeleton on a local cluster of three members, so that the skeleton and the platform can be watched working together. Every two seconds it sends a placeholder command, an empty byte string, and prints each member's status: role, epoch, primary, committed and applied positions, state machine version and the members it sees. Ctrl+C stops it.
+
+```sh
+cargo run -- local                 # the three members in one process
+```
+
+Each member can also run in its own process, talking to the others over gRPC with mutual TLS on `127.0.0.1`, ports 7301 to 7303:
+
+```sh
+cargo run -- certs                 # once: certificates in ./local-cluster
+cargo run -- node 1 --initialize   # then one member per terminal
+cargo run -- node 2
+cargo run -- node 3
+```
+
+Members keep their log in memory. A member that stops loses it and cannot rejoin the cluster; the others keep going while a majority of the three runs. The certificates are for this local cluster only, and `local-cluster/` is not versioned.
 
 Continuous integration checks formatting, Clippy lints, tests, documentation, the minimum supported Rust version and, with [cargo-deny](https://github.com/EmbarkStudios/cargo-deny), dependency licenses, security advisories and sources.
 

@@ -9,10 +9,15 @@
 //! tests exercise it against the log's reference implementation, so that the
 //! product and the platform evolve together from the start. Product
 //! implementation will begin once Ferenczuk's U.S. practice is operating.
+//!
+//! The `dnipro` command runs the skeleton on a local three-member cluster,
+//! in one process or in three, with the helpers in [`local`].
 
 use std::ops::RangeInclusive;
 
 use czuk_log::{ApplyContext, RestoreError, StateMachine, StateMachineVersion};
+
+pub mod local;
 
 /// Placeholder state machine.
 ///

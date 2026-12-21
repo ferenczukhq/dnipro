@@ -12,6 +12,9 @@ publish = false
 # Pinned to a platform commit. Updating it is a deliberate change, checked
 # by this repository's CI.
 czuk-log = { version = "0.0.0", git = "https://github.com/ferenczukhq/platform", rev = "0267a660634d1f73b237badc82eb1f0e10f86d22" }
+czuk-log-raft = { version = "0.0.0", git = "https://github.com/ferenczukhq/platform", rev = "0267a660634d1f73b237badc82eb1f0e10f86d22" }
+rcgen = "0.14"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 
 [lints.rust]
 unsafe_code = "forbid"
