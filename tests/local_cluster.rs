@@ -1,17 +1,18 @@
-//! Integration test: three members of a cluster, each a `GrpcNode` on a
+//! Integration tests: three members of a cluster, each a `GrpcNode` on a
 //! local port with mutual TLS, as the `dnipro node` command runs them.
 
 use std::time::{Duration, Instant};
 
-use czuk_log::{Log, NodeId, Role};
+use czuk_log::{Log, NodeId, ProposeError, Role};
 use czuk_log_raft::grpc::GrpcNode;
 use dnipro::Skeleton;
 use dnipro::local::{CLUSTER, Certificates, Heartbeat, MEMBERS};
 
 const WAIT: Duration = Duration::from_secs(20);
 
-#[tokio::test(flavor = "multi_thread")]
-async fn three_members_apply_the_same_commands() {
+/// Starts the three members on ports chosen by the system, forms the
+/// cluster and waits until one of them is the primary.
+async fn start_cluster(deadline: Instant) -> Vec<GrpcNode<Skeleton>> {
     let certificates = Certificates::generate(CLUSTER, MEMBERS).unwrap();
     let mut members = Vec::new();
     for node in 1..=MEMBERS {
@@ -30,8 +31,6 @@ async fn three_members_apply_the_same_commands() {
         .map(|(node, member)| (NodeId::new(node), member.local_addr().to_string()))
         .collect();
     members[0].initialize(addresses).await.unwrap();
-
-    let deadline = Instant::now() + WAIT;
     while !members
         .iter()
         .any(|member| member.log().status().role == Role::Primary)
@@ -39,6 +38,13 @@ async fn three_members_apply_the_same_commands() {
         assert!(Instant::now() < deadline, "no primary elected");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    members
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn three_members_apply_the_same_commands() {
+    let deadline = Instant::now() + WAIT;
+    let members = start_cluster(deadline).await;
 
     // Commands sent through member 2 reach the primary, wherever it is.
     let mut heartbeat = Heartbeat::new();
@@ -62,4 +68,34 @@ async fn three_members_apply_the_same_commands() {
     for member in members {
         member.shutdown().await.unwrap();
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_without_a_quorum_is_unavailable() {
+    let deadline = Instant::now() + WAIT;
+    let mut members = start_cluster(deadline).await;
+    let mut heartbeat = Heartbeat::new();
+    while heartbeat.beat(members[2].log()).await.is_err() {
+        assert!(Instant::now() < deadline, "command not committed");
+    }
+
+    // Stop members 1 and 2: member 3 alone is not a majority of three.
+    let survivor = members.pop().unwrap();
+    for member in members {
+        member.shutdown().await.unwrap();
+    }
+
+    loop {
+        let status = survivor.log().status();
+        if status.role == Role::Unavailable && status.primary.is_none() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "still reported as {status:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(matches!(
+        heartbeat.beat(survivor.log()).await,
+        Err(ProposeError::Rejected(_))
+    ));
+    survivor.shutdown().await.unwrap();
 }
