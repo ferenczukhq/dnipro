@@ -252,12 +252,12 @@ dependencies = [
 [[package]]
 name = "czuk-log"
 version = "0.0.0"
-source = "git+https://github.com/ferenczukhq/platform?rev=0267a660634d1f73b237badc82eb1f0e10f86d22#0267a660634d1f73b237badc82eb1f0e10f86d22"
+source = "git+https://github.com/ferenczukhq/platform?rev=575a4c78d650228ad7f9e548e5749f327abb2f47#575a4c78d650228ad7f9e548e5749f327abb2f47"
 
 [[package]]
 name = "czuk-log-raft"
 version = "0.0.0"
-source = "git+https://github.com/ferenczukhq/platform?rev=0267a660634d1f73b237badc82eb1f0e10f86d22#0267a660634d1f73b237badc82eb1f0e10f86d22"
+source = "git+https://github.com/ferenczukhq/platform?rev=575a4c78d650228ad7f9e548e5749f327abb2f47#575a4c78d650228ad7f9e548e5749f327abb2f47"
 dependencies = [
  "czuk-log",
  "futures-util",
